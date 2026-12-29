@@ -1,0 +1,28 @@
+AI Maid K2-3481 for Tiny Voca
+Copyright 2026 uezo (https://x.com/uezochan)
+
+The English voice is adapted from tiny-voca by Muhammed Nazeem.
+https://huggingface.co/n4ze3m/tiny-voca
+The Mandarin voice is adapted from tiny-voca-zh by xiaoliukuailiu.
+https://github.com/xiaoliukuailiu/tiny-voca-zh
+Both base projects provide their code and weights under Apache License 2.0.
+See licenses/tiny-voca-en.txt and licenses/tiny-voca-zh.txt.
+
+Each checkpoint retains a single voice adapted to K2-3481. Changes include
+ONNX export, weight-only INT8 and INT4 quantization, offline text processing,
+and a Mandarin pronunciation dictionary for embedded Latin words. Selected
+source files are combined or adapted for the included examples.
+
+The English front end includes dizione (licenses/dizione.txt) with built
+CMUdict and Wikipedia Homograph Data. See en/phonemizer/LICENSE.cmudict,
+en/phonemizer/LICENSE.homograph-data and en/phonemizer/sources.json.
+Mandarin processing includes pypinyin (licenses/pypinyin.txt) and selected
+names from the public-domain CedPane dictionary. See licenses/CedPane/
+for the version, changes and original public-domain dedication.
+
+K2 source: https://huggingface.co/uezo/maid-k2-3481-multilingual
+Only the English and Mandarin subsets were used. The training lists include
+transcripts from the source labels with additional alignment and split
+information. Original training recordings and Style-Bert-VITS2 weights are
+not included. The source notice is reproduced in licenses/K2-NOTICE.
+The CMU ARCTIC license is reproduced in licenses/cmu_arctic.txt.

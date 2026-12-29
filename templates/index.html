@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+   <title>K2-3481 · 三语工作台</title>
+  <link rel="icon" href="/static/mark.svg">
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/app.js"></script>
+</head>
+ <body data-voice="maid-k2-3481">
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" class="icons" aria-hidden="true">
+    <symbol id="wave" viewBox="0 0 24 24"><path d="M3 10v4m4.5-9v14M12 8v8m4.5-13v18M21 9v6"/></symbol>
+    <symbol id="key" viewBox="0 0 24 24"><path d="M14 14a6 6 0 1 0-4-4l-7 7v4h4v-3h3v-3h3z"/><circle cx="16" cy="8" r="1"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16a2 2 0 0 1-1-2V5a2 2 0 0 1 2-2h9q1.5 0 2 1.5"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="exit" viewBox="0 0 24 24"><path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+  </svg>
+
+  <main id="gate">
+    <div class="welcome panel">
+      <div class="cover">
+         <div class="brand"><img src="/static/mark.svg" alt="">K2 Studio</div>
+        <img class="portrait" src="/static/k2.webp" alt="K2-3481">
+         <div class="caption"><b>K2-3481</b><span>中文 · 英语 · 日语合成</span></div>
+      </div>
+      <form id="login" method="post">
+        <h1>管理员登录</h1>
+        <label for="admin">管理员 Token</label>
+        <input id="admin" type="password" required autocomplete="current-password" placeholder="粘贴管理员 Token" autofocus>
+        <p class="error" role="alert"></p>
+        <button class="primary">进入工作台<svg aria-hidden="true"><use href="#arrow"/></svg></button>
+        <div class="instructions">
+          <p>在项目目录执行以下命令获取 Token</p>
+          <div class="command"><code id="docker">docker compose exec studio cat /data/admin.token</code><button type="button" class="icon" data-copy="docker" aria-label="复制命令" title="复制命令"><svg aria-hidden="true"><use href="#copy"/></svg></button></div>
+          <small role="status"></small>
+        </div>
+      </form>
+    </div>
+  </main>
+
+  <div id="studio" hidden>
+    <header>
+      <div class="wrap row">
+         <div class="brand"><img src="/static/mark.svg" alt="">K2 Studio</div>
+        <nav aria-label="工作台">
+          <button data-page="speech" aria-current="page"><svg aria-hidden="true"><use href="#wave"/></svg>语音合成</button>
+          <button data-page="tokensPage"><svg aria-hidden="true"><use href="#key"/></svg>API Token</button>
+        </nav>
+        <button class="quiet" id="logout"><svg aria-hidden="true"><use href="#exit"/></svg>退出</button>
+      </div>
+    </header>
+    <main class="wrap workspace">
+      <section id="speech">
+         <div class="row title"><h1>语音合成</h1><span class="model"><svg aria-hidden="true"><use href="#wave"/></svg>Tiny Voca / Chibi · INT8</span></div>
+        <form class="composer" id="synthesize">
+          <div class="panel editor">
+            <div class="row"><label for="text">合成文本</label><button class="quiet" id="example" type="button">填入示例</button></div>
+            <textarea id="text" required maxlength="300" placeholder="输入要朗读的内容…"></textarea>
+            <div class="row"><span>单次最多生成 30 秒</span><span id="counter">0 / 300</span></div>
+          </div>
+          <div class="panel settings stack">
+            <div class="voiceInfo">
+              <img src="/static/k2.webp" alt="">
+              <div><h2>K2-3481</h2><small>固定音色 · 24 kHz 单声道</small></div>
+            </div>
+            <label for="language">朗读语言</label>
+             <select id="language">
+               <option value="zh">中文</option>
+               <option value="en">英语</option>
+               <option value="ja">日语</option>
+            </select>
+            <p class="error" role="alert"></p>
+            <button class="primary" id="generate"><svg aria-hidden="true"><use href="#wave"/></svg><span>合成语音</span></button>
+          </div>
+        </form>
+        <section class="panel recent" aria-labelledby="recentTitle">
+          <div class="row">
+            <div><h2 id="recentTitle">最近合成</h2><small id="speechStatus" role="status"></small></div>
+            <button id="stop" hidden>停止播放</button>
+          </div>
+          <p id="historyError" class="error" role="alert"></p>
+          <p id="playError" class="error" role="alert"></p>
+           <small>合成或回放后保留 24 小时。缓存共用 1 GiB，空间不足时先清理最久未使用的音频。</small>
+           <p id="empty" hidden>最近 24 小时暂无合成记录</p>
+           <div id="history"></div>
+           <button id="more" class="quiet" hidden>显示更多</button>
+        </section>
+        <template id="historyRow">
+          <article>
+            <div class="row"><h3></h3><small class="expiry"></small></div>
+            <p></p>
+            <div class="row controls">
+              <button class="toggle">播放</button>
+              <input type="range" min="0" step="0.01" value="0">
+              <small class="elapsed"></small>
+              <button class="download quiet"><svg aria-hidden="true"><use href="#download"/></svg>下载 WAV</button>
+            </div>
+          </article>
+        </template>
+      </section>
+
+      <section id="tokensPage" hidden>
+        <div class="title"><h1>API Token</h1><p>仅可查看音色列表和合成语音。每个应用建议使用独立的 Token。</p></div>
+        <div class="panel tokens">
+          <form id="addToken" class="row">
+            <label for="tokenName">Token 名称</label><input id="tokenName" required maxlength="48" placeholder="例如：播客工具">
+            <button class="primary"><svg aria-hidden="true"><use href="#add"/></svg>创建 Token</button>
+          </form>
+          <p class="error" id="tokenError" role="alert"></p>
+          <div id="tokens"></div>
+        </div>
+        <div class="panel snippet">
+          <div class="row"><h2>请求示例</h2><button class="quiet" data-copy="curl"><svg aria-hidden="true"><use href="#copy"/></svg>复制示例</button></div>
+          <p>先将 API Token 存入环境变量 <code>K2_TOKEN</code>。示例使用合成页选中的语言。</p>
+          <pre id="curl"></pre><small role="status"></small>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="action" aria-labelledby="actionTitle">
+    <form id="actionForm" class="stack">
+      <h2 id="actionTitle">撤销 API Token</h2><p id="actionDetail"></p>
+      <p class="error" role="alert"></p>
+      <div class="row footer"><button type="button" class="cancel">取消</button><button class="destructive">撤销</button></div>
+    </form>
+  </dialog>
+  <dialog id="secret" aria-labelledby="secretTitle">
+    <h2 id="secretTitle">API Token 已创建</h2>
+    <p>完整 Token 仅显示这一次，请立即复制并妥善保存。</p>
+    <code id="plain"></code><small role="status"></small>
+    <div class="row footer"><button class="cancel">关闭</button><button class="primary" data-copy="plain"><svg aria-hidden="true"><use href="#copy"/></svg>复制 Token</button></div>
+  </dialog>
+</body>
+</html>

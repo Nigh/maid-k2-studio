@@ -1,0 +1,19 @@
+services:
+  studio:
+    image: maid-k2-studio:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${STUDIO_PORT:-8766}:8000"
+    volumes:
+      - studio-data:/data
+    cpus: 1.0
+    mem_limit: 512m
+    memswap_limit: 512m
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=16m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  studio-data:
