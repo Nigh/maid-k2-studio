@@ -12,7 +12,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
 };
 use base64::{
     Engine as _,
@@ -39,7 +39,7 @@ use tokio_util::io::ReaderStream;
 const VOICE: &str = "maid-k2-3481";
 const NDJSON: &str = "application/x-ndjson";
 struct Studio {
-    admin: [u8; 32],
+    admin: Mutex<[u8; 32]>,
     cache: Mutex<Cache>,
     engine: Arc<tokio::sync::Mutex<Engine>>,
     slots: Arc<Semaphore>,
@@ -76,17 +76,29 @@ fn secret() -> String {
 fn digest(value: &str) -> [u8; 32] {
     Sha256::digest(value.as_bytes()).into()
 }
-fn load_admin() -> Result<[u8; 32]> {
-    let path = "/data/admin.token";
-    if !std::path::Path::new(path).try_exists()? {
-        let mut f = File::options()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path)?;
-        writeln!(f, "admin_{}", secret())?;
+const ADMIN_FILE: &str = "/data/admin.token";
+
+fn save_admin(token: &str) -> std::io::Result<()> {
+    let tmp = format!("/data/.admin-{}", secret());
+    let mut file = File::options()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&tmp)?;
+    let result = writeln!(file, "{token}")
+        .and_then(|_| file.sync_all())
+        .and_then(|_| fs::rename(&tmp, ADMIN_FILE));
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
     }
-    let value = fs::read_to_string(path)?;
+    result
+}
+
+fn load_admin() -> Result<[u8; 32]> {
+    if !std::path::Path::new(ADMIN_FILE).try_exists()? {
+        save_admin(&format!("admin_{}", secret()))?;
+    }
+    let value = fs::read_to_string(ADMIN_FILE)?;
     let value = value.trim();
     ensure!(
         value.len() >= 32 && value.is_ascii(),
@@ -112,7 +124,8 @@ async fn authorize(State(app): State<App>, mut req: Request, next: Next) -> Api<
         return Err(invalid());
     }
     let hash = digest(token);
-    let scope = if bool::from(app.admin.ct_eq(&hash)) {
+    let scope = if bool::from(app.admin.lock().unwrap().ct_eq(&hash)) {
+        req.extensions_mut().insert(hash);
         String::from("admin")
     } else {
         let id: String = app
@@ -180,6 +193,42 @@ fn field<'a>(body: &'a Value, key: &str, limit: usize, default: &'a str) -> Api<
     }
     Ok(value.trim())
 }
+async fn change_admin_token(
+    State(app): State<App>,
+    Extension(authenticated): Extension<[u8; 32]>,
+    Json(body): Json<Value>,
+) -> Api<StatusCode> {
+    let current = body["current"].as_str().unwrap_or_default();
+    if !bool::from(digest(current).ct_eq(&authenticated)) {
+        return Err(Failure(
+            StatusCode::FORBIDDEN,
+            "当前登录 Token 不正确。".into(),
+        ));
+    }
+    let new = body["new"].as_str().unwrap_or_default();
+    if !(32..=128).contains(&new.len()) || !new.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(Failure::bad(
+            "新 Token 必须为 32–128 个可见 ASCII 字符，不能包含空格。",
+        ));
+    }
+    let next = digest(new);
+    if new.starts_with("tts_") || bool::from(next.ct_eq(&authenticated)) {
+        return Err(Failure::bad(
+            "新 Token 不能与当前 Token 相同，也不能以 tts_ 开头。",
+        ));
+    }
+    let mut admin = app.admin.lock().unwrap();
+    if !bool::from(admin.ct_eq(&authenticated)) {
+        return Err(Failure(
+            StatusCode::UNAUTHORIZED,
+            "登录 Token 已更改，请重新登录。".into(),
+        ));
+    }
+    save_admin(new)?;
+    *admin = next;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn tokens(State(app): State<App>) -> Api<Json<Vec<Value>>> {
     let cache = app.cache.lock().unwrap();
     let mut stmt = cache
@@ -315,7 +364,7 @@ async fn synthesize(
 async fn main() -> Result<()> {
     let cache = Cache::open("/data".as_ref())?;
     let app = Arc::new(Studio {
-        admin: load_admin()?,
+        admin: Mutex::new(load_admin()?),
         cache: Mutex::new(cache),
         engine: Arc::new(tokio::sync::Mutex::new(Engine::new("/models".as_ref())?)),
         slots: Arc::new(Semaphore::new(8)),
@@ -331,6 +380,7 @@ async fn main() -> Result<()> {
     });
     let router = Router::new()
         .route("/api/voices",get(async || Json(json!([{"id":VOICE,"name":"K2-3481","language":"zh","languages":["zh","en","ja"],"builtin":true}]))))
+        .route("/api/admin/token", put(change_admin_token))
         .route("/api/tokens",get(tokens).post(create_token)).route("/api/tokens/{id}",delete(revoke))
         .route("/api/tts",post(synthesize)).route("/api/speech",post(synthesize))
         .route("/api/history",get(history)).route("/api/history/{id}/play",post(replay)).route("/api/history/{id}/wav",get(replay))

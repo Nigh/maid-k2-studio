@@ -7,6 +7,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, build_opener, ProxyHandler
 import base64
 import json
+import secrets
 import struct
 import subprocess
 import wave
@@ -106,7 +107,19 @@ def test():
         assert len(request('history')['items']) == 4
         request('tts',{'language':'en','text':'Dr. Jones paid $3.14 for Zorblaxite and Fribblexium.'})
         request('tts',{'text':'早上好'*100},status=400)
-        request('tokens/'+created['id'], method='DELETE',status=204)
+        replacement = 'admin_' + secrets.token_urlsafe(32)
+        change = {'current': admin, 'new': replacement}
+        for token, status in [('', 401), (user, 403)]:
+            request('admin/token', change, method='PUT', token=token, status=status)
+        request('admin/token', {**change, 'current':'wrong'}, method='PUT', status=403)
+        for invalid in [admin, user, 'a'*31, 'a'*129, ' ' + replacement, replacement + '\n', '中'*32]:
+            request('admin/token', {**change, 'new':invalid}, method='PUT', status=400)
+        request('admin/token', change, method='PUT', status=204)
+        request('tokens', status=401)
+        assert docker('exec', cid, 'cat', '/data/admin.token') == replacement
+        assert docker('exec', cid, 'stat', '-c', '%a', '/data/admin.token') == '600'
+        assert request('voices', token=user) == [voice]
+        request('tokens/'+created['id'], method='DELETE',status=204,token=replacement)
         request('tts',data,token=user,status=401)
         usage('long input + concurrent requests')
         print(docker('exec',cid,'cat','/sys/fs/cgroup/memory.events'))
