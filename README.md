@@ -4,6 +4,8 @@
 
 ![K2 Studio 语音合成界面，最近合成中依次展示 K2-3481 的中文、日语和英语录音及播放、下载控件](docs/studio.png)
 
+**K2-3481 三语试听**：[中文](https://cdn.jsdelivr.net/gh/Nigh/maid-k2-studio@main/docs/audio/zh.mp3) · [日语](https://cdn.jsdelivr.net/gh/Nigh/maid-k2-studio@main/docs/audio/ja.mp3) · [英语](https://cdn.jsdelivr.net/gh/Nigh/maid-k2-studio@main/docs/audio/en.mp3)
+
 ## Docker Compose 部署
 
 准备 **Linux x86-64** 容器环境、Docker Compose v2、Git、Python 3.9+ 和 `curl`。准备模型和构建镜像时需要联网；镜像构建完成后可离线合成。宿主机不需要安装 Rust 或 ONNX Runtime。

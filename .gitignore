@@ -13,6 +13,7 @@ __pycache__/
 *.tar.gz
 *.zip
 *.mp3
+!docs/audio/*.mp3
 *.flac
 static/k2.webp
 data/
