@@ -101,10 +101,56 @@ fn load_admin() -> Result<[u8; 32]> {
     let value = fs::read_to_string(ADMIN_FILE)?;
     let value = value.trim();
     ensure!(
-        value.len() >= 32 && value.is_ascii(),
+        value.len() >= 12 && value.is_ascii(),
         "管理员密钥文件损坏。"
     );
     Ok(digest(value))
+}
+
+// Bind sessions to the current login token, including changes made while offline.
+fn session_digest(admin: &[u8; 32], key: &str) -> [u8; 32] {
+    Sha256::new().chain_update(admin).chain_update(key).finalize().into()
+}
+
+fn session_key(headers: &HeaderMap) -> Option<&str> {
+    headers.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok())
+        .flat_map(|s| s.split(';'))
+        .find_map(|s| s.trim().strip_prefix("k2_session="))
+}
+
+async fn login(
+    State(app): State<App>,
+    Extension(admin): Extension<[u8; 32]>,
+    headers: HeaderMap,
+) -> Api<Response> {
+    let key = secret();
+    let cache = app.cache.lock().unwrap();
+    cache.db.execute("DELETE FROM sessions WHERE expires<=unixepoch()", [])?;
+    cache.db.execute(
+        "INSERT INTO sessions VALUES(?,unixepoch()+2592000)",
+        [session_digest(&admin, &key)],
+    )?;
+    let secure = if headers.get("x-forwarded-proto").is_some_and(|v| v == "https") {
+        "; Secure"
+    } else {
+        ""
+    };
+    let cookie = format!("k2_session={key}; Path=/api/; Max-Age=2592000; HttpOnly; SameSite=Strict{secure}");
+    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response())
+}
+
+async fn logout(
+    State(app): State<App>,
+    Extension(admin): Extension<[u8; 32]>,
+    headers: HeaderMap,
+) -> Api<Response> {
+    if let Some(key) = session_key(&headers) {
+        app.cache.lock().unwrap().db.execute(
+            "DELETE FROM sessions WHERE digest=?", [session_digest(&admin, key)],
+        )?;
+    }
+    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE,
+        "k2_session=; Path=/api/; Max-Age=0; HttpOnly; SameSite=Strict")]).into_response())
 }
 
 async fn authorize(State(app): State<App>, mut req: Request, next: Next) -> Api<Response> {
@@ -114,12 +160,25 @@ async fn authorize(State(app): State<App>, mut req: Request, next: Next) -> Api<
             "请提供有效的 Bearer Token。".into(),
         )
     };
-    let (scheme, token) = req
-        .headers()
-        .get(header::AUTHORIZATION)
-        .and_then(|h| h.to_str().ok())
-        .and_then(|s| s.split_once(' '))
-        .ok_or_else(invalid)?;
+    let auth = req.headers().get(header::AUTHORIZATION)
+        .and_then(|h| h.to_str().ok()).ok_or_else(invalid)?;
+    // Never accept ambient cookies alone: cross-origin forms cannot set Authorization.
+    if auth == "Session" {
+        if req.uri().path() == "/api/session" && req.method() == "POST" {
+            return Err(invalid());
+        }
+        let key = session_key(req.headers()).ok_or_else(invalid)?;
+        let admin = *app.admin.lock().unwrap();
+        if !app.cache.lock().unwrap().db.prepare_cached(
+            "SELECT 1 FROM sessions WHERE digest=? AND expires>unixepoch()",
+        )?.exists([session_digest(&admin, key)])? {
+            return Err(invalid());
+        }
+        req.extensions_mut().insert(admin);
+        req.extensions_mut().insert(String::from("admin"));
+        return Ok(next.run(req).await);
+    }
+    let (scheme, token) = auth.split_once(' ').ok_or_else(invalid)?;
     if !scheme.eq_ignore_ascii_case("bearer") {
         return Err(invalid());
     }
@@ -206,9 +265,9 @@ async fn change_admin_token(
         ));
     }
     let new = body["new"].as_str().unwrap_or_default();
-    if !(32..=128).contains(&new.len()) || !new.bytes().all(|b| b.is_ascii_graphic()) {
+    if !(12..=128).contains(&new.len()) || !new.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(Failure::bad(
-            "新 Token 必须为 32–128 个可见 ASCII 字符，不能包含空格。",
+            "新 Token 必须为 12–128 个可见 ASCII 字符，不能包含空格。",
         ));
     }
     let next = digest(new);
@@ -224,8 +283,12 @@ async fn change_admin_token(
             "登录 Token 已更改，请重新登录。".into(),
         ));
     }
+    let mut cache = app.cache.lock().unwrap();
+    let tx = cache.db.transaction()?;
+    tx.execute("DELETE FROM sessions", [])?;
     save_admin(new)?;
     *admin = next;
+    tx.commit()?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -380,6 +443,7 @@ async fn main() -> Result<()> {
     });
     let router = Router::new()
         .route("/api/voices",get(async || Json(json!([{"id":VOICE,"name":"K2-3481","language":"zh","languages":["zh","en","ja"],"builtin":true}]))))
+        .route("/api/session", post(login).delete(logout))
         .route("/api/admin/token", put(change_admin_token))
         .route("/api/tokens",get(tokens).post(create_token)).route("/api/tokens/{id}",delete(revoke))
         .route("/api/tts",post(synthesize)).route("/api/speech",post(synthesize))

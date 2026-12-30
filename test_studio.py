@@ -44,8 +44,10 @@ def test():
             assert quota == period and swap == 0 and limit == 512 * 2**20 and peak < limit
             print(f'{label}: current={current/2**20:.1f} MiB, peak={peak/2**20:.1f} MiB', flush=True)
         usage('startup')
-        def request(path, data=None, *, token=admin, method=None, status=200, stream=False, form=False):
-            headers = {'Authorization':'Bearer ' + token}
+        def request(path, data=None, *, token=admin, method=None, status=200, stream=False, form=False, cookie=None):
+            headers = {'Authorization': 'Bearer ' + token if token is not None else 'Session'}
+            if cookie:
+                headers['Cookie'] = cookie
             if stream:
                 headers['Accept'] = 'application/x-ndjson'
             if data is not None:
@@ -70,6 +72,16 @@ def test():
         assert set(voice['languages']) == {'zh','en','ja'}
         created = request('tokens', {'name':'test'}, status=201)
         user = created['token']
+        request('session', method='POST', token=user, status=403)
+        for _ in range(2):
+            _, headers = request('session', method='POST', status=204)
+            cookie = headers['Set-Cookie'].split(';')[0]
+            assert 'HttpOnly' in headers['Set-Cookie'] and 'SameSite=Strict' in headers['Set-Cookie']
+            tokens = request('tokens', token=None, cookie=cookie)
+            assert [row['id'] for row in tokens] == [created['id']]
+            request('tokens', token='wrong', cookie=cookie, status=401)
+            request('session', token=None, cookie=cookie, method='DELETE', status=204)
+            request('tokens', token=None, cookie=cookie, status=401)
         request('speech', {}, token=user, status=403)
         request('history', token=user, status=403)
         request('tts', {'text':'test','language':'fr'}, token=user, status=400)
@@ -107,14 +119,18 @@ def test():
         assert len(request('history')['items']) == 4
         request('tts',{'language':'en','text':'Dr. Jones paid $3.14 for Zorblaxite and Fribblexium.'})
         request('tts',{'text':'早上好'*100},status=400)
-        replacement = 'admin_' + secrets.token_urlsafe(32)
+        _, headers = request('session', method='POST', status=204)
+        cookie = headers['Set-Cookie'].split(';')[0]
+        replacement = secrets.token_hex(6)
         change = {'current': admin, 'new': replacement}
         for token, status in [('', 401), (user, 403)]:
             request('admin/token', change, method='PUT', token=token, status=status)
         request('admin/token', {**change, 'current':'wrong'}, method='PUT', status=403)
-        for invalid in [admin, user, 'a'*31, 'a'*129, ' ' + replacement, replacement + '\n', '中'*32]:
+        for invalid in [admin, user, 'a'*11, 'a'*129, ' ' + replacement, replacement + '\n', '中'*32]:
             request('admin/token', {**change, 'new':invalid}, method='PUT', status=400)
-        request('admin/token', change, method='PUT', status=204)
+        request('admin/token', change, method='PUT', token=None, cookie=cookie, status=204)
+        request('tokens', token=None, cookie=cookie, status=401)
+        assert request('tokens', token=replacement) == tokens
         request('tokens', status=401)
         assert docker('exec', cid, 'cat', '/data/admin.token') == replacement
         assert docker('exec', cid, 'stat', '-c', '%a', '/data/admin.token') == '600'

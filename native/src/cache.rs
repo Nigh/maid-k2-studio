@@ -33,7 +33,10 @@ impl Cache {
         fs::create_dir_all(&dir)?;
         let db = Connection::open(data.join("studio.sqlite3"))?;
         db.execute_batch(
-            "CREATE TABLE IF NOT EXISTS tokens (
+            "CREATE TABLE IF NOT EXISTS sessions (
+            digest BLOB PRIMARY KEY, expires INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS tokens (
             id TEXT PRIMARY KEY, name TEXT NOT NULL, digest BLOB UNIQUE NOT NULL,
             prefix TEXT NOT NULL, created_at INTEGER DEFAULT (unixepoch())
         );
